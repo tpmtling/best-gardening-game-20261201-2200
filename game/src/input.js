@@ -1,123 +1,126 @@
-// Sprout Hollow — mouse and keyboard. Clicks land through the same layout
-// render.js draws, so what you see is what you touch.
-import { CROP_ORDER } from './config.js';
-import { buySeed, endDay, harvest, plant, water } from './state.js';
-import { layout, splash } from './render.js';
-import { sfx } from './audio.js';
+// Sunpetal Acres — keyboard and mouse: the gardener answers at once.
+import { CROPS, TOOLS } from './config.js';
+import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './world.js';
+import { hitUI } from './render.js';
 
-function inside(r, x, y) {
-  return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
-}
-
-export function attachInput(canvas, state, onChange) {
-  const hover = { x: -100, y: -100, plot: null };
-
-  function locate(x, y) {
-    const L = layout();
-    for (const p of L.plots) {
-      if (inside(p, x, y)) {
-        return { kind: 'plot', plot: state.plots[p.bed * 4 + p.slot], rect: p };
-      }
-    }
-    for (const card of L.seedCards) {
-      if (inside(card, x, y)) return { kind: 'seed', key: card.key };
-    }
-    if (inside(L.tools.water, x, y)) return { kind: 'tool', tool: 'water' };
-    if (inside(L.tools.harvest, x, y)) return { kind: 'tool', tool: 'harvest' };
-    if (inside(L.tools.endDay, x, y)) return { kind: 'endDay' };
-    return { kind: 'none' };
+export class Input {
+  constructor(canvas, world, onEvent) {
+    this.canvas = canvas;
+    this.world = world;
+    this.onEvent = onEvent;
+    this.keys = new Set();
+    this.mouse = { x: 0, y: 0 };
+    canvas.addEventListener('keydown', (e) => this.keyDown(e));
+    canvas.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+    canvas.addEventListener('click', (e) => this.click(e));
+    canvas.addEventListener('mousemove', (e) => this.mouseMove(e));
+    canvas.setAttribute('tabindex', '0');
   }
 
-  function pos(e) {
-    const r = canvas.getBoundingClientRect();
-    return {
-      x: ((e.clientX - r.left) / r.width) * 1280,
-      y: ((e.clientY - r.top) / r.height) * 720,
-    };
-  }
-
-  canvas.addEventListener('mousemove', (e) => {
-    const p = pos(e);
-    hover.x = p.x;
-    hover.y = p.y;
-    const hit = locate(p.x, p.y);
-    hover.plot = hit.kind === 'plot' ? hit.plot : null;
-    onChange();
-  });
-
-  canvas.addEventListener('click', (e) => {
-    const p = pos(e);
-    if (state.screen === 'title') {
-      if (p.x >= 520 && p.x <= 760 && p.y >= 500 && p.y <= 552) {
-        state.screen = 'play';
-        sfx('day');
-      }
-      onChange();
-      return;
-    }
-    if (state.screen !== 'play') return;
-    const hit = locate(p.x, p.y);
-    if (hit.kind === 'plot') {
-      const plot = hit.plot;
-      if (state.tool === 'water') {
-        if (water(state, plot)) { splash(plot.x + plot.w / 2, plot.y + plot.h / 2); sfx('water'); }
-        else sfx('error');
-      } else if (state.tool === 'harvest') {
-        if (harvest(state, plot)) sfx('harvest');
-        else sfx('error');
-      } else {
-        if (plant(state, plot)) sfx('plant');
-        else sfx('error');
-      }
-    } else if (hit.kind === 'seed') {
-      const key = hit.key;
-      if (state.tool === key && state.seeds[key] > 0) {
-        state.tool = key;
-      } else if (state.seeds[key] > 0) {
-        state.tool = key;
-        state.message = `Planting ${key}. Click a free plot.`;
-      } else {
-        if (buySeed(state, key)) sfx('coin');
-        else sfx('error');
-      }
-    } else if (hit.kind === 'tool') {
-      state.tool = hit.tool;
-      state.message = hit.tool === 'water' ? 'Watering can in hand. Click a planted plot.' : 'Harvest tool ready. Click a ripe crop.';
-    } else if (hit.kind === 'endDay') {
-      endDay(state);
-      sfx('day');
-    }
-    onChange();
-  });
-
-  window.addEventListener('keydown', (e) => {
-    if (state.screen === 'title' && (e.key === 'Enter' || e.key === ' ')) {
-      state.screen = 'play';
-      sfx('day');
-      onChange();
-      return;
-    }
-    if (state.screen !== 'play') return;
+  keyDown(e) {
     const k = e.key.toLowerCase();
-    if (k === '1' || k === '2' || k === '3') {
-      const key = CROP_ORDER[Number(k) - 1];
-      if (state.seeds[key] > 0) {
-        state.tool = key;
-        state.message = `Planting ${key}. Click a free plot.`;
-      } else if (!buySeed(state, key)) sfx('error');
-      else sfx('coin');
-    } else if (k === 'w') {
-      state.tool = 'water';
-      state.message = 'Watering can in hand. Click a planted plot.';
-    } else if (k === 'h') {
-      state.tool = 'harvest';
-      state.message = 'Harvest tool ready. Click a ripe crop.';
-    } else if (k === 'e' || k === 'enter') {
-      endDay(state);
-      sfx('day');
+    this.keys.add(k);
+    const s = this.world.s;
+    if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+    if (s.screen === SCREEN_TITLE && (k === 'enter' || k === ' ')) {
+      this.onEvent(this.world.startGame());
+      return;
     }
-    onChange();
-  });
+    if (s.screen === SCREEN_OVER && (k === 'enter' || k === ' ')) {
+      this.world.reset(s.seed);
+      this.onEvent(this.world.startGame());
+      return;
+    }
+    if (s.screen !== SCREEN_PLAY) return;
+    if (k === 'p') {
+      s.paused = !s.paused;
+      s.screen = s.paused ? 'pause' : SCREEN_PLAY;
+      return;
+    }
+    if (s.paused) return;
+    const seedIndex = ['1', '2', '3', '4'].indexOf(k);
+    if (seedIndex >= 0) {
+      this.onEvent(this.world.selectSeed(CROPS[seedIndex].id));
+      return;
+    }
+    if (k === '5') this.onEvent(this.world.selectTool(TOOLS.water));
+    else if (k === '6') this.onEvent(this.world.selectTool(TOOLS.harvest));
+    else if (k === 'b') this.onEvent(this.world.buySeed());
+    else if (k === 'r') this.onEvent(this.world.refillCan());
+    else if (k === 'n') this.onEvent(this.world.endDay());
+    else if (k === ' ' || k === 'enter' || k === 'e') this.actHere();
+  }
 
-  return hover;
+  // Act on the plot the gardener stands closest to.
+  actHere() {
+    const s = this.world.s;
+    let best = null;
+    let bestDist = 78;
+    for (let i = 0; i < s.plots.length; i += 1) {
+      const c = this.world.plotCentre(i);
+      const d = Math.hypot(c.x - s.gardener.x, c.y - s.gardener.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = i;
+      }
+    }
+    if (best === null) {
+      this.world.say('Walk onto a bed first — WASD or arrows to move.');
+      this.onEvent(32);
+      return;
+    }
+    this.onEvent(this.world.actOnPlot(best));
+  }
+
+  click(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    const px = ((e.clientX - rect.left) / rect.width) * this.canvas.width;
+    const py = ((e.clientY - rect.top) / rect.height) * this.canvas.height;
+    const s = this.world.s;
+    if (s.screen === SCREEN_TITLE) {
+      this.onEvent(this.world.startGame());
+      return;
+    }
+    if (s.screen === SCREEN_OVER) {
+      this.world.reset(s.seed);
+      this.onEvent(this.world.startGame());
+      return;
+    }
+    if (s.screen !== SCREEN_PLAY || s.paused) return;
+    const ui = hitUI(px, py, s);
+    if (ui) {
+      if (ui.kind === 'seed') this.onEvent(this.world.selectSeed(ui.id));
+      else if (ui.kind === 'tool') this.onEvent(this.world.selectTool(ui.tool));
+      else if (ui.kind === 'buy') this.onEvent(this.world.buySeed());
+      else if (ui.kind === 'refill') this.onEvent(this.world.refillCan());
+      else if (ui.kind === 'endDay') this.onEvent(this.world.endDay());
+      return;
+    }
+    const plot = this.world.plotAt(px, py);
+    if (plot) {
+      // Walk toward the bed and act on it at once — planting, watering and
+      // harvesting answer immediately, as a good garden tool should.
+      const centre = this.world.plotCentre(plot.index);
+      s.target = centre;
+      this.onEvent(this.world.actOnPlot(plot.index));
+    }
+  }
+
+  mouseMove(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    this.mouse.x = ((e.clientX - rect.left) / rect.width) * this.canvas.width;
+    this.mouse.y = ((e.clientY - rect.top) / rect.height) * this.canvas.height;
+  }
+
+  // The current movement vector from held keys, -1..1 on each axis.
+  moveVector() {
+    let x = 0;
+    let y = 0;
+    if (this.keys.has('arrowleft') || this.keys.has('a')) x -= 1;
+    if (this.keys.has('arrowright') || this.keys.has('d')) x += 1;
+    if (this.keys.has('arrowup') || this.keys.has('w')) y -= 1;
+    if (this.keys.has('arrowdown') || this.keys.has('s')) y += 1;
+    if (x === 0 && y === 0) return null;
+    return { x, y };
+  }
 }

@@ -1,82 +1,134 @@
-// Sprout Hollow — deterministic screenshot scenes. ?shot=start|play|
-// harvest|end&seed=N arranges one fixed garden, so a screenshot taken
-// twice shows the same game. Only used when the page is opened with ?shot=.
-import { CROPS } from './config.js';
-import { newGame } from './state.js';
-import { mulberry32 } from './rng.js';
+// Sunpetal Acres — staged screenshot scenes (?shot=start|play|harvest|end).
+// Each scene plays the real rules forward from a fresh world, so the frame is
+// what a short game really looks like and the same seed always gives the same frame.
+import { CROPS, SEASON_DAYS, TOOLS } from './config.js';
+import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE, cropById } from './world.js';
 
-function setPlot(state, bed, slot, crop, growth, water) {
-  const plot = state.plots[bed * 4 + slot];
-  plot.crop = crop;
-  plot.growth = growth;
-  plot.water = water;
+// One diligent day: harvest what's ripe, plant the empty beds, water them all.
+function tendDay(world) {
+  const s = world.s;
+  // Harvest first, so the bed frees up for a new seed.
+  for (let i = 0; i < s.plots.length; i += 1) {
+    const plot = s.plots[i];
+    if (plot.crop) {
+      const crop = cropById(plot.crop.id);
+      if (plot.crop.daysGrown >= crop.days) world.harvest(i);
+    }
+  }
+  // Plant: melons early in the season, peas when days run short.
+  const order = s.day <= 6 ? ['melon', 'tomato', 'carrot', 'pea'] : ['pea', 'tomato', 'carrot', 'melon'];
+  for (let i = 0; i < s.plots.length; i += 1) {
+    if (s.plots[i].crop) continue;
+    for (const id of order) {
+      if (s.seeds[id] > 0) {
+        world.selectSeed(id);
+        world.plant(i);
+        break;
+      }
+    }
+    if (!s.plots[i].crop && s.coins >= 2) {
+      world.selectSeed('pea');
+      world.buySeed();
+      world.plant(i);
+    }
+  }
+  // Water every planted bed, refilling at the pond as needed.
+  world.selectTool(TOOLS.water);
+  for (let i = 0; i < s.plots.length; i += 1) {
+    if (!s.plots[i].crop) continue;
+    if (s.water < 25) world.refillCan();
+    world.water(i);
+  }
 }
 
-export function applyShot(state, shot, seed) {
-  const rng = mulberry32(seed || 1);
-  void rng;
-  if (shot === 'start') {
-    state.screen = 'title';
-    return state;
+// Play whole days forward until the world reaches `day` (1-based morning).
+function playToDay(world, day) {
+  while (world.s.day < day && !world.s.over) {
+    tendDay(world);
+    world.endDay();
   }
-  if (shot === 'play') {
-    state.screen = 'play';
-    state.day = 4;
-    state.coins = 47;
-    state.seeds = { radish: 2, lettuce: 1, pumpkin: 0 };
-    state.harvested = { radish: 2, lettuce: 1, pumpkin: 0 };
-    state.waterLeft = 4;
-    state.tool = 'water';
-    setPlot(state, 0, 0, 'radish', 1, 80);   // ripe
-    setPlot(state, 0, 1, 'radish', 0.55, 70); // growing
-    setPlot(state, 0, 2, 'lettuce', 0.35, 65);
-    setPlot(state, 0, 3, 'lettuce', 1, 85);   // ripe
-    setPlot(state, 1, 0, 'pumpkin', 0.45, 60);
-    setPlot(state, 1, 1, 'pumpkin', 0.2, 25); // thirsty
-    setPlot(state, 1, 2, 'radish', 0.12, 55); // sprout
-    setPlot(state, 1, 3, 'lettuce', 0.7, 75);
-    setPlot(state, 2, 0, 'pumpkin', 1, 90);   // ripe
-    setPlot(state, 2, 1, 'lettuce', 0.5, 20); // thirsty
-    setPlot(state, 2, 2, 'radish', 0.8, 70);
-    // bed 3 slot 4 stays empty on purpose: an open plot invites planting.
-    state.message = 'Day 4 — the pumpkins are coming along. Water the thirsty beds!';
-    return state;
-  }
-  if (shot === 'harvest') {
-    state.screen = 'play';
-    state.day = 6;
-    state.coins = 83;
-    state.seeds = { radish: 1, lettuce: 2, pumpkin: 1 };
-    state.harvested = { radish: 5, lettuce: 3, pumpkin: 1 };
-    state.waterLeft = 2;
-    state.tool = 'harvest';
-    setPlot(state, 0, 0, 'radish', 1, 60);
-    setPlot(state, 0, 1, 'lettuce', 1, 55);
-    setPlot(state, 0, 2, 'pumpkin', 1, 70);
-    setPlot(state, 0, 3, 'radish', 1, 65);
-    setPlot(state, 1, 0, 'lettuce', 1, 50);
-    setPlot(state, 1, 1, 'pumpkin', 0.85, 60);
-    setPlot(state, 1, 2, 'radish', 0.4, 45);
-    setPlot(state, 1, 3, 'lettuce', 0.6, 40);
-    setPlot(state, 2, 0, 'pumpkin', 1, 75);
-    setPlot(state, 2, 1, 'radish', 1, 55);
-    setPlot(state, 2, 2, 'lettuce', 0.3, 35);
-    setPlot(state, 2, 3, 'pumpkin', 0.55, 50);
-    state.message = 'Harvest time! Seven ripe crops are waiting.';
-    return state;
-  }
-  if (shot === 'end') {
-    state.screen = 'summary';
-    state.day = 11;
-    state.coins = 96;
-    state.harvested = { radish: 9, lettuce: 6, pumpkin: 3 };
-    return state;
-  }
-  return state;
 }
 
-export function freshShotState(shot, seed) {
-  return applyShot(newGame(), shot, seed);
+/**
+ * Set `world` to the named scene and return the screen to draw over it.
+ * Names: start (title over a young garden), play (mid-season cover),
+ * harvest (ripe beds, basket filling), end (season complete).
+ */
+export function stageShot(name, world) {
+  const seed = world.s.seed;
+  world.reset(seed);
+  if (name === 'start') {
+    // A young garden on the morning of day 1: a few sprouts, can full.
+    world.selectSeed('pea');
+    for (const i of [7, 8, 9, 14]) world.plant(i);
+    world.selectSeed('tomato');
+    for (const i of [10, 15]) world.plant(i);
+    world.selectTool(TOOLS.water);
+    // The can holds four waterings: water four beds, refill, water the rest.
+    for (const i of [7, 8, 9, 10]) world.water(i);
+    world.refillCan();
+    for (const i of [14, 15]) world.water(i);
+    world.s.gardener.x = 560;
+    world.s.gardener.y = 560;
+    world.say('Day 1 — plant your first seeds!');
+    world.s.screen = SCREEN_TITLE;
+    return { screen: SCREEN_TITLE };
+  }
+  if (name === 'harvest') {
+    // Three diligent days, then a day of planting without harvesting, so
+    // the fifth morning shows beds full of ripe, glowing crops.
+    playToDay(world, 4);
+    const s = world.s;
+    for (let i = 0; i < s.plots.length; i += 1) {
+      if (s.plots[i].crop) continue;
+      for (const id of ['melon', 'tomato', 'carrot', 'pea']) {
+        if (s.seeds[id] > 0) {
+          world.selectSeed(id);
+          world.plant(i);
+          break;
+        }
+      }
+    }
+    world.selectTool(TOOLS.water);
+    for (let i = 0; i < s.plots.length; i += 1) {
+      if (!s.plots[i].crop) continue;
+      if (s.water < 25) world.refillCan();
+      world.water(i);
+    }
+    world.endDay();
+    // Pick a couple for the basket, leave the rest glowing.
+    let picked = 0;
+    for (let i = 0; i < world.s.plots.length && picked < 2; i += 1) {
+      const plot = world.s.plots[i];
+      if (plot.crop) {
+        const crop = cropById(plot.crop.id);
+        if (plot.crop.daysGrown >= crop.days) {
+          world.harvest(i);
+          picked += 1;
+        }
+      }
+    }
+    world.selectTool(TOOLS.harvest);
+    world.s.gardener.x = 620;
+    world.s.gardener.y = 330;
+    world.say('Ripe crops glow gold — click them to harvest.');
+    world.s.screen = SCREEN_PLAY;
+    return { screen: SCREEN_PLAY };
+  }
+  if (name === 'end') {
+    playToDay(world, SEASON_DAYS);
+    tendDay(world);
+    world.endDay();
+    world.s.screen = SCREEN_OVER;
+    return { screen: SCREEN_OVER };
+  }
+  // Cover: mid-season, day 3, beds at every stage of growth.
+  playToDay(world, 3);
+  world.selectTool(TOOLS.water);
+  world.s.water = 55;
+  world.s.gardener.x = 620;
+  world.s.gardener.y = 420;
+  world.say('Day 3 — peas are ripe, tomatoes are coming along.');
+  world.s.screen = SCREEN_PLAY;
+  return { screen: SCREEN_PLAY };
 }
-
-export { CROPS };
