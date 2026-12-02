@@ -63,4 +63,8 @@ export function playEvent(events) {
     tone(659, 0.22, 'triangle', 0.1, 0.28);
   } // new day
   if (events & 32) tone(140, 0.18, 'sawtooth', 0.06); // error
+  if (events & 256) {
+    tone(180, 0.16, 'sine', 0.14);
+    tone(240, 0.2, 'sine', 0.1, 0.07);
+  } // compost: a soft, earthy thump
 }

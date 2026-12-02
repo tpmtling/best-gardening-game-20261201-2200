@@ -25,7 +25,7 @@ if (params.has('shot')) {
   // Screenshot mode: one staged frame, no loop, no sound.
   const scene = params.get('shot') || 'play';
   stageShot(scene, world);
-  render(ctx, world.s, 1200);
+  render(ctx, world.s);
   window.__shotReady = true;
 } else {
   const input = new Input(canvas, world, soundFor);
@@ -44,7 +44,7 @@ if (params.has('shot')) {
     last = now;
     const events = world.step(dt, input.moveVector());
     if (events) soundFor(events);
-    render(ctx, world.s, now);
+    render(ctx, world.s);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

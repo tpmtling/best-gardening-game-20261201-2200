@@ -27,6 +27,18 @@ export const WATER = {
   rainChance: 0.3,
 };
 
+// Tomorrow's weather is drawn a day ahead, so the player can plan around
+// rain instead of discovering it. Rain still soaks every bed for free.
+export const FORECAST = {
+  rainChance: 0.3,
+};
+
+// Compost: bought per bed, it guarantees one extra growth step that night
+// even in dry soil — money traded for time, late in the season.
+export const FERTILIZER = {
+  cost: 6,
+};
+
 // Four crops, each with its own schedule and payoff. The choice between a
 // quick cheap pea and a slow dear melon is the game's central decision.
 export const CROPS = [
@@ -60,10 +72,14 @@ export const PALETTE = {
   coin: '#f5b301',
   water: '#3fa7d6',
   rain: '#7fb8d8',
+  dusk: '#f2a65a',
+  rainSky: '#a8bfca',
+  compost: '#7a5230',
 };
 
 export const TOOLS = {
   seed: 'seed',
   water: 'water',
   harvest: 'harvest',
+  feed: 'feed',
 };

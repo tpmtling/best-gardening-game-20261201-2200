@@ -31,12 +31,14 @@ export class Input {
       this.onEvent(this.world.startGame());
       return;
     }
-    if (s.screen !== SCREEN_PLAY) return;
-    if (k === 'p') {
+    // Pause toggles from either side: while paused the screen is 'pause',
+    // not 'play', so this must be handled before the play-only gate below.
+    if (k === 'p' && (s.screen === SCREEN_PLAY || s.screen === 'pause')) {
       s.paused = !s.paused;
       s.screen = s.paused ? 'pause' : SCREEN_PLAY;
       return;
     }
+    if (s.screen !== SCREEN_PLAY) return;
     if (s.paused) return;
     const seedIndex = ['1', '2', '3', '4'].indexOf(k);
     if (seedIndex >= 0) {
@@ -45,6 +47,7 @@ export class Input {
     }
     if (k === '5') this.onEvent(this.world.selectTool(TOOLS.water));
     else if (k === '6') this.onEvent(this.world.selectTool(TOOLS.harvest));
+    else if (k === 'f') this.onEvent(this.world.selectTool(TOOLS.feed));
     else if (k === 'b') this.onEvent(this.world.buySeed());
     else if (k === 'r') this.onEvent(this.world.refillCan());
     else if (k === 'n') this.onEvent(this.world.endDay());
